@@ -1,18 +1,22 @@
-## Welcome to my GitHub page for College of Southern Idaho!
+---
+title: Keith Shark
+description: Projects and build journals from Keith Shark's Cascade CMS internship at the College of Southern Idaho.
+layout: home
+cascade: Computer Science, Southern New Hampshire University | Intern, College of Southern Idaho | Automation and tooling for Cascade CMS
+---
 
-My name is Keith,
+# Keith Shark
 
-[Wiki directory](https://sharkdroid.github.io/wiki/)
+Hi, I'm Keith Shark, a Computer Science student at Southern New Hampshire University with a software engineering concentration. I'm also an intern at the College of Southern Idaho, where I build automation and tooling for Cascade CMS. This site collects the projects I've built at CSI, with a table of everything so far. Each project has a journal that documents how I worked through it, including the decisions, dead ends, and fixes, so you can see how I approach problems, not just the final result. Start with the projects table, then read the journal for any project that interests you. My code is on GitHub under sharkbits.
 
-## Current works
+## Projects
 
-### AI Usage
+| Project | Journal | Source | Docs |
+| --- | --- | --- | --- |
+| **Cascade CMS REST client** A typed, async Python client for the Cascade CMS REST API, rewritten four times over four years. | [Read "Four Years, Four Rewrites"](journals/four-years-four-rewrites.html) | [py-cascade-cms on GitHub](https://github.com/Sharkdroid/py-cascade-cms) | [REST client docs](wiki/cascade-cms-wiki/) |
+| **Cascade CMS MCP server and skill** A read-only MCP server and a Claude Code skill that let AI agents inspect Cascade schemas and write validated scripts. | [Read "Building a Read-Only MCP"](journals/mcp-journal-entry.html) | [cascade-cms-tools on GitHub](https://github.com/Sharkdroid/cascade-cms-tools) | [Tools docs](wiki/cascade-cms-tools-wiki/) |
+| **Automated documentation wiki** A pipeline that rebuilds and AI-synthesizes the project docs whenever the library ships a new version. | Journal coming soon | [Site source on GitHub](https://github.com/Sharkdroid/Sharkdroid.github.io) | [All project docs](wiki/) |
 
-[AI Transcript Dashboard](ai-usage/)
+## How I use AI
 
-### Journals
-| Projects | reflection | repo | wiki |
-| ------ | ----- | ----- | ----- | 
-| Cascade REST Library | [link](https://sharkdroid.github.io/journals/four-years-four-rewrites.html) | [link](https://github.com/Sharkdroid/py-cascade-cms) |  [link](https://sharkdroid.github.io/wiki/cascade-cms-wiki/) |
-| Cascade CMS MCP/skill (AI workflow) | [link](https://sharkdroid.github.io/journals/mcp-journal-entry.html) | [link](https://github.com/Sharkdroid/cascade-cms-tools) | [link](https://sharkdroid.github.io/wiki/cascade-cms-tools-wiki/) |
-| Wiki (automated documentation) | [link](https://sharkdroid.github.io/) <br>**(None at the moment)** | [link](https://github.com/Sharkdroid/Sharkdroid.github.io) | [link](https://sharkdroid.github.io/wiki/) |
+I work with AI coding agents on most of these projects. The [AI transcript dashboard](ai-usage/) has the full conversations, so you can check how a result was reached.
