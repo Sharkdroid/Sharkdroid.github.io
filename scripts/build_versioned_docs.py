@@ -7,17 +7,17 @@ Run from the repository root (deploy.yml does this):
 
 For each project listed in wiki/versions.yml this writes:
 
-    <out>/<project>/<version>/   one full site per docs version
+    <out>/<project>/<version>/   one full site per version
     <out>/<project>/latest/      copy of the newest version
     <out>/<project>/versions.json  read by Material's version selector
     <out>/<project>/<page>/      redirects from the old unversioned URLs
 
-Older versions come from docs/<project>/<version> git tags, which
+The versions are the project's package releases on PyPI (newer than
+`min_version`). Every version is built from the checked-out pages; when
+`install` is true the package is pinned to that version first, so the
+mkdocstrings API reference matches it. No git history is needed.
 
-    python scripts/build_versioned_docs.py --tag
-
-moves to HEAD after each deploy from main (see wiki/versions.yml). Each old
-version is fetched at depth 1, so a shallow checkout is enough. Wikis that have a properdocs.yml but are not listed are built as before,
+Wikis that have a properdocs.yml but are not listed are built as before,
 without versions.
 """
 
@@ -27,14 +27,12 @@ import argparse
 import html
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
+import urllib.request
 from dataclasses import dataclass
-from io import BytesIO
 from pathlib import Path
 
 import yaml
@@ -46,22 +44,11 @@ CONFIG_FILE = WIKI_DIR / "versions.yml"
 OVERRIDES_DIR = WIKI_DIR / "_version-overrides"
 WRAPPER_NAME = "_versioned_properdocs.yml"
 LATEST = "latest"
-WORKTREE = "WORKTREE"  # sentinel ref: build from the checked-out files
+PYPI_URL = "https://pypi.org/pypi/{package}/json"
 
 
 def log(msg: str) -> None:
     print(f"[versioned-docs] {msg}", flush=True)
-
-
-def git(*args: str, binary: bool = False):
-    out = subprocess.run(
-        ["git", *args], cwd=REPO_ROOT, check=True, capture_output=True
-    ).stdout
-    return out if binary else out.decode()
-
-
-def short(ref: str) -> str:
-    return "working tree" if ref == WORKTREE else ref[:7]
 
 
 def version_key(label: str):
@@ -74,19 +61,14 @@ def version_key(label: str):
 @dataclass
 class ProjectConfig:
     name: str
-    label_file: str
-    label_pattern: re.Pattern
-    package: str | None
+    package: str
+    install: bool
     min_version: str | None
-    pins: dict[str, str]
+    exclude: set[str]
 
     @property
-    def path(self) -> str:
-        return f"wiki/{self.name}"
-
-    def label_from_text(self, text: str) -> str | None:
-        m = self.label_pattern.search(text)
-        return m.group(1).rstrip(".") if m else None
+    def path(self) -> Path:
+        return WIKI_DIR / self.name
 
 
 def load_config() -> tuple[str, dict[str, ProjectConfig]]:
@@ -95,127 +77,50 @@ def load_config() -> tuple[str, dict[str, ProjectConfig]]:
     for name, cfg in (raw.get("projects") or {}).items():
         projects[name] = ProjectConfig(
             name=name,
-            label_file=cfg["label_file"],
-            label_pattern=re.compile(cfg["label_pattern"]),
-            package=cfg.get("package"),
+            package=cfg["package"],
+            install=bool(cfg.get("install", False)),
             min_version=str(cfg["min_version"]) if cfg.get("min_version") else None,
-            pins={str(k): str(v) for k, v in (cfg.get("pins") or {}).items()},
+            exclude={str(v) for v in cfg.get("exclude") or []},
         )
     return raw.get("site_url", "").rstrip("/"), projects
 
 
-TAG_PREFIX = "docs"  # tags look like docs/<project>/<version>
+def select_versions(releases: dict, min_version: str | None, exclude: set[str]) -> list[str]:
+    """Release versions from PyPI JSON, newest first.
 
-
-def tag_name(project: ProjectConfig, label: str) -> str:
-    return f"{TAG_PREFIX}/{project.name}/{label}"
-
-
-def current_label(project: ProjectConfig) -> str:
-    path = REPO_ROOT / project.path / project.label_file
-    label = project.label_from_text(path.read_text()) if path.exists() else None
-    if label is None:
-        raise SystemExit(f"{project.name}: no version label in {project.path}/{project.label_file}")
-    return label
-
-
-def remote_tags(project: ProjectConfig) -> dict[str, str]:
-    """Version label -> commit, from the docs/<project>/* tags on origin.
-
-    Uses ls-remote, so it works on a shallow (depth 1) checkout.
+    Skips pre-releases, releases whose files were all yanked (or that have
+    no files), anything below min_version, and anything in exclude.
     """
-    prefix = f"refs/tags/{TAG_PREFIX}/{project.name}/"
-    tags: dict[str, str] = {}
-    for line in git("ls-remote", "--tags", "origin", f"{prefix}*").splitlines():
-        sha, ref = line.split("\t")
-        if ref.endswith("^{}"):  # peeled annotated tag: prefer the commit
-            tags[ref[len(prefix):-3]] = sha
-        else:
-            tags.setdefault(ref[len(prefix):], sha)
-    return tags
+    floor = Version(min_version) if min_version else None
+    picked = []
+    for label, files in releases.items():
+        try:
+            v = Version(label)
+        except InvalidVersion:
+            continue
+        if v.is_prerelease or label in exclude or (floor and v < floor):
+            continue
+        if not files or all(f.get("yanked") for f in files):
+            continue
+        picked.append(label)
+    return sorted(picked, key=version_key, reverse=True)
 
 
-def fetch_commit(sha: str) -> str:
-    """Make one commit available locally without fetching history."""
-    try:
-        return git("rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}").strip()
-    except subprocess.CalledProcessError:
-        git("fetch", "--quiet", "--no-tags", "--depth=1", "origin", sha)
-        return git("rev-parse", "--verify", "FETCH_HEAD^{commit}").strip()
-
-
-def discover_versions(project: ProjectConfig) -> dict[str, str]:
-    """Map each docs version to the ref it is built from.
-
-    - The checked-out files are always the current version.
-    - Older versions are the docs/<project>/<version> tags that the deploy
-      workflow moves to main after each deploy, so a version's tag stays on
-      the last commit that carried its label.
-    - Pins (full or abbreviated SHAs) fill in or override versions.
-    Each older commit is fetched at depth 1, so no full history is needed.
-    """
-    current = current_label(project)
-    found = remote_tags(project)
-    found.update(project.pins)
-
-    if project.min_version:
-        floor = version_key(project.min_version)
-        found = {k: v for k, v in found.items() if version_key(k) >= floor}
-
-    versions = {current: WORKTREE}
-    for label, ref in found.items():
-        if label != current:
-            versions[label] = fetch_commit(ref)
-    return dict(sorted(versions.items(), key=lambda kv: version_key(kv[0]), reverse=True))
-
-
-def tag_current(projects: dict[str, ProjectConfig], push: bool) -> None:
-    """Point docs/<project>/<current version> at HEAD and create tags for pins.
-
-    Run after a successful deploy from main. Moving the current version's tag
-    forward on every deploy means that when the label changes, the previous
-    version's tag is left on the last commit that had it.
-    """
-    head = git("rev-parse", "HEAD").strip()
-    refspecs = []
-    for project in projects.values():
-        existing = remote_tags(project)
-        wanted = {current_label(project): head}
-        for label, ref in project.pins.items():
-            if label not in existing:
-                wanted.setdefault(label, ref)
-        for label, ref in wanted.items():
-            name = tag_name(project, label)
-            if existing.get(label) == ref:
-                continue
-            sha = fetch_commit(ref) if ref != head else head
-            git("tag", "-f", name, sha)
-            refspecs.append(f"+refs/tags/{name}:refs/tags/{name}")
-            log(f"tag {name} -> {sha[:7]}")
-    if refspecs and push:
-        git("push", "origin", *refspecs)
-    elif not refspecs:
-        log("tags already up to date")
-
-
-def export_tree(project: ProjectConfig, ref: str, dest: Path) -> Path:
-    """Put the project's files as of `ref` in dest and return the project dir."""
-    if ref == WORKTREE:
-        src = REPO_ROOT / project.path
-        target = dest / project.name
-        shutil.copytree(src, target, ignore=shutil.ignore_patterns("site"))
-        return target
-    data = git("archive", "--format=tar", ref, project.path, binary=True)
-    with tarfile.open(fileobj=BytesIO(data)) as tar:
-        tar.extractall(dest, filter="data")
-    return dest / project.path
+def pypi_versions(project: ProjectConfig) -> list[str]:
+    url = PYPI_URL.format(package=project.package)
+    with urllib.request.urlopen(url, timeout=30) as resp:
+        releases = json.load(resp)["releases"]
+    versions = select_versions(releases, project.min_version, project.exclude)
+    if not versions:
+        raise SystemExit(f"{project.name}: no releases of {project.package} on PyPI to list")
+    return versions
 
 
 def write_wrapper(project_dir: Path, site_url: str, site_dir: Path) -> Path:
     """Config that inherits the wiki's own config and adds the version selector.
 
-    Done here instead of in each properdocs.yml so that old snapshots, whose
-    config predates the dropdown, get it too.
+    Each version needs its own site_url and site_dir, so these are set here
+    instead of in the wiki's properdocs.yml.
     """
     wrapper = {
         "INHERIT": "properdocs.yml",
@@ -273,30 +178,39 @@ def write_redirects(project_out: Path, versions: list[str]) -> int:
 
 
 def build_versioned(project: ProjectConfig, site_url: str, out: Path) -> None:
-    versions = discover_versions(project)
-    log(f"{project.name}: " + ", ".join(f"{v} ({short(r)})" for v, r in versions.items()))
+    labels = pypi_versions(project)
+    log(f"{project.name}: {project.package} versions {', '.join(labels)}")
 
     project_out = out / project.name
     if project_out.exists():
         shutil.rmtree(project_out)
     project_out.mkdir(parents=True)
 
-    pip_install("-r", str(REPO_ROOT / project.path / "requirements.txt"))
+    pip_install("-r", str(project.path / "requirements.txt"))
 
-    labels = list(versions)
-    newest = labels[0]
-    # Oldest first, so the environment ends on the current package version.
+    built = []
+    # Oldest first, so the environment ends on the newest package version.
     for label in reversed(labels):
-        ref = versions[label]
-        if project.package:
-            pip_install(f"{project.package}=={label}")
-        with tempfile.TemporaryDirectory() as tmp:
-            project_dir = export_tree(project, ref, Path(tmp))
-            url = f"{site_url}/wiki/{project.name}/{label}/"
-            config = write_wrapper(project_dir, url, project_out / label)
-            log(f"{project.name} {label}: building from {short(ref)}")
-            properdocs_build(config, project_dir)
+        try:
+            if project.install:
+                pip_install(f"{project.package}=={label}")
+            with tempfile.TemporaryDirectory() as tmp:
+                project_dir = Path(tmp) / project.name
+                shutil.copytree(project.path, project_dir, ignore=shutil.ignore_patterns("site"))
+                url = f"{site_url}/wiki/{project.name}/{label}/"
+                config = write_wrapper(project_dir, url, project_out / label)
+                log(f"{project.name} {label}: building")
+                properdocs_build(config, project_dir)
+            built.append(label)
+        except subprocess.CalledProcessError as exc:
+            if label == labels[0]:
+                raise  # the newest version must build
+            # Today's pages may reference API that an old release lacks.
+            log(f"WARNING {project.name} {label}: build failed ({exc}); leaving it out")
+            shutil.rmtree(project_out / label, ignore_errors=True)
 
+    labels = sorted(built, key=version_key, reverse=True)
+    newest = labels[0]
     shutil.copytree(project_out / newest, project_out / LATEST)
     (project_out / "versions.json").write_text(
         json.dumps(
@@ -325,24 +239,13 @@ def build_plain(project_dir: Path, out: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", type=Path, help="output dir, e.g. combined-site/wiki")
-    parser.add_argument(
-        "--tag",
-        action="store_true",
-        help="instead of building, move each wiki's current-version tag to HEAD and push it",
-    )
-    parser.add_argument("--no-push", action="store_true", help="with --tag: create tags locally only")
+    parser.add_argument("--out", type=Path, required=True, help="output dir, e.g. combined-site/wiki")
     parser.add_argument("--only", help="build just this project")
     args = parser.parse_args()
-    site_url, projects = load_config()
-    if args.tag:
-        tag_current(projects, push=not args.no_push)
-        return
-    if args.out is None:
-        parser.error("--out is required unless --tag is given")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
 
+    site_url, projects = load_config()
     for config in sorted(WIKI_DIR.glob("*/properdocs.yml")):
         name = config.parent.name
         if args.only and name != args.only:

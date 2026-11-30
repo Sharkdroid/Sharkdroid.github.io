@@ -1,23 +1,20 @@
 # Version dropdown for the ProperDocs wikis.
 #
 # scripts/build_versioned_docs.py reads this file during deploy. For each
-# project listed here it builds one copy of the wiki per docs version into
+# project listed here it builds one copy of the wiki per version into
 # /wiki/<project>/<version>/, adds a `latest` alias, writes the versions.json
 # that the Material version selector reads, and leaves redirect pages at the
 # old unversioned URLs so existing links keep working.
 #
-# New versions need no edits here. After every deploy from main, the
-# workflow points the tag docs/<project>/<current version> at that commit
-# (the current version is read with `label_file` + `label_pattern`). When the
-# label changes, for example when a docs-synthesis PR for a new library
-# release merges, the previous version's tag stays on the last commit that
-# had it, and that snapshot keeps being built. Builds read the tags with
-# `git ls-remote` and fetch each snapshot at depth 1, so no full history is
-# needed.
+# The versions are the `package` releases on PyPI from `min_version` up, so a
+# new release shows up in the dropdown on the next deploy with no edits here.
+# Pre-releases and yanked releases are skipped; list any other release to
+# hide under `exclude`.
 #
-# `pins` map a version to a full commit SHA. Use them for versions that have
-# no tag yet or whose tag points at the wrong commit. The first deploy also
-# creates a tag for each pin.
+# Every version is built from the current pages. With `install: true` the
+# package is pinned to that version before its build, so the mkdocstrings
+# API reference matches it. An old version that fails to build is left out
+# of the dropdown with a warning.
 #
 # Wikis that are not listed here are still built, without a version dropdown.
 
@@ -25,21 +22,14 @@ site_url: https://sharkdroid.github.io
 
 projects:
   cascade-cms-wiki:
-    # Same footer the docs-synthesis drift check reads.
-    label_file: docs/core-concepts/index.md
-    label_pattern: 'synthesized-for:\s*([0-9][0-9.]*)'
-    # Installed at the matching version before each build, so the
-    # mkdocstrings API reference matches the docs.
     package: cascade-cms-rest
-    # Docs before this were written for a different layout; don't list them.
+    install: true
     min_version: "3.9.1"
-    pins:
-      # Last commit before the 3.10.1 synthesis started editing pages.
-      "3.9.1": 172601c8214bbd3f681d2cd357d8e6d6bf7c3c5c
+    exclude: []
 
   cascade-cms-tools-wiki:
-    # Bump `docs_version` in this wiki's properdocs.yml when its pages are
-    # updated for a new cascade-cms-tools release.
-    label_file: properdocs.yml
-    label_pattern: 'docs_version:\s*"?([0-9][0-9.]*)'
-    pins: {}
+    # The MCP server and the skill share this version.
+    package: cascade-cms-rest-mcp
+    install: false
+    min_version: "0.4.8"
+    exclude: []

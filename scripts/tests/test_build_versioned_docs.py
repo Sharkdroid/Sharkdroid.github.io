@@ -1,6 +1,5 @@
 """Tests for the pure helpers in build_versioned_docs.py (no git or builds)."""
 
-import re
 import sys
 from pathlib import Path
 
@@ -9,19 +8,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import build_versioned_docs as bvd  # noqa: E402
 
 
-def project(pattern):
-    return bvd.ProjectConfig("p", "f", re.compile(pattern), None, None, {})
-
-
-def test_label_from_synthesis_footer():
-    p = project(r"synthesized-for:\s*([0-9][0-9.]*)")
-    assert p.label_from_text("text\n<!-- synthesized-for: 3.10.1 -->\n") == "3.10.1"
-    assert p.label_from_text("no footer") is None
-
-
-def test_label_from_properdocs_extra():
-    p = project(r'docs_version:\s*"?([0-9][0-9.]*)')
-    assert p.label_from_text('extra:\n  docs_version: "0.4.8"\n') == "0.4.8"
+def test_select_versions_from_pypi_releases():
+    file = [{"yanked": False}]
+    releases = {
+        "3.8.3": file,
+        "3.9.1": file,
+        "3.9.2": [{"yanked": True}],
+        "3.10.0": file,
+        "3.10.1": file,
+        "3.11.0rc1": file,
+        "3.11.0": [],
+    }
+    assert bvd.select_versions(releases, "3.9.1", {"3.10.0"}) == ["3.10.1", "3.9.1"]
+    assert bvd.select_versions(releases, None, set()) == ["3.10.1", "3.10.0", "3.9.1", "3.8.3"]
 
 
 def test_versions_sort_numerically():

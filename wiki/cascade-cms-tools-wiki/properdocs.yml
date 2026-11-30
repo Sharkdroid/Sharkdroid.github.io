@@ -3,12 +3,6 @@ site_description: MCP server and Claude Code skill for cascade-cms-rest
 docs_dir: docs
 site_dir: site
 
-extra:
-  # Version shown in the docs dropdown. Bump it when these pages are updated
-  # for a new cascade-cms-tools release; the previous version is kept
-  # automatically (see wiki/versions.yml).
-  docs_version: "0.4.8"
-
 nav:
   - Home: index.md
   - MCP Server Reference: mcp-reference.md
