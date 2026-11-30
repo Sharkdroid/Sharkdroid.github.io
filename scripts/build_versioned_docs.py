@@ -12,9 +12,12 @@ For each project listed in wiki/versions.yml this writes:
     <out>/<project>/versions.json  read by Material's version selector
     <out>/<project>/<page>/      redirects from the old unversioned URLs
 
-Versions are discovered from git history (see wiki/versions.yml), so the
-checkout must have full history (actions/checkout with fetch-depth: 0).
-Wikis that have a properdocs.yml but are not listed are built as before,
+Older versions come from docs/<project>/<version> git tags, which
+
+    python scripts/build_versioned_docs.py --tag
+
+moves to HEAD after each deploy from main (see wiki/versions.yml). Each old
+version is fetched at depth 1, so a shallow checkout is enough. Wikis that have a properdocs.yml but are not listed are built as before,
 without versions.
 """
 
@@ -101,48 +104,98 @@ def load_config() -> tuple[str, dict[str, ProjectConfig]]:
     return raw.get("site_url", "").rstrip("/"), projects
 
 
+TAG_PREFIX = "docs"  # tags look like docs/<project>/<version>
+
+
+def tag_name(project: ProjectConfig, label: str) -> str:
+    return f"{TAG_PREFIX}/{project.name}/{label}"
+
+
+def current_label(project: ProjectConfig) -> str:
+    path = REPO_ROOT / project.path / project.label_file
+    label = project.label_from_text(path.read_text()) if path.exists() else None
+    if label is None:
+        raise SystemExit(f"{project.name}: no version label in {project.path}/{project.label_file}")
+    return label
+
+
+def remote_tags(project: ProjectConfig) -> dict[str, str]:
+    """Version label -> commit, from the docs/<project>/* tags on origin.
+
+    Uses ls-remote, so it works on a shallow (depth 1) checkout.
+    """
+    prefix = f"refs/tags/{TAG_PREFIX}/{project.name}/"
+    tags: dict[str, str] = {}
+    for line in git("ls-remote", "--tags", "origin", f"{prefix}*").splitlines():
+        sha, ref = line.split("\t")
+        if ref.endswith("^{}"):  # peeled annotated tag: prefer the commit
+            tags[ref[len(prefix):-3]] = sha
+        else:
+            tags.setdefault(ref[len(prefix):], sha)
+    return tags
+
+
+def fetch_commit(sha: str) -> str:
+    """Make one commit available locally without fetching history."""
+    try:
+        return git("rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}").strip()
+    except subprocess.CalledProcessError:
+        git("fetch", "--quiet", "--no-tags", "--depth=1", "origin", sha)
+        return git("rev-parse", "--verify", "FETCH_HEAD^{commit}").strip()
+
+
 def discover_versions(project: ProjectConfig) -> dict[str, str]:
     """Map each docs version to the ref it is built from.
 
-    The checked-out files give the current version. Older versions come
-    from main's first-parent history: the newest commit carrying a label
-    is that label's snapshot. Pins override what the walk finds.
+    - The checked-out files are always the current version.
+    - Older versions are the docs/<project>/<version> tags that the deploy
+      workflow moves to main after each deploy, so a version's tag stays on
+      the last commit that carried its label.
+    - Pins (full or abbreviated SHAs) fill in or override versions.
+    Each older commit is fetched at depth 1, so no full history is needed.
     """
-    versions: dict[str, str] = {}
-
-    current_file = REPO_ROOT / project.path / project.label_file
-    current = (
-        project.label_from_text(current_file.read_text())
-        if current_file.exists()
-        else None
-    )
-    if current is None:
-        raise SystemExit(
-            f"{project.name}: no version label in {project.path}/{project.label_file}"
-        )
-    versions[current] = WORKTREE
-
-    commits = git(
-        "log", "--first-parent", "--format=%H", "HEAD", "--", project.path
-    ).split()
-    for sha in commits:
-        try:
-            text = git("show", f"{sha}:{project.path}/{project.label_file}")
-        except subprocess.CalledProcessError:
-            continue  # file did not exist yet at this commit
-        label = project.label_from_text(text)
-        if label and label not in versions:
-            versions[label] = sha
-
-    for label, ref in project.pins.items():
-        if label != current:  # the working tree always wins for the current version
-            versions[label] = git("rev-parse", "--verify", f"{ref}^{{commit}}").strip()
+    current = current_label(project)
+    found = remote_tags(project)
+    found.update(project.pins)
 
     if project.min_version:
         floor = version_key(project.min_version)
-        versions = {k: v for k, v in versions.items() if version_key(k) >= floor}
+        found = {k: v for k, v in found.items() if version_key(k) >= floor}
 
+    versions = {current: WORKTREE}
+    for label, ref in found.items():
+        if label != current:
+            versions[label] = fetch_commit(ref)
     return dict(sorted(versions.items(), key=lambda kv: version_key(kv[0]), reverse=True))
+
+
+def tag_current(projects: dict[str, ProjectConfig], push: bool) -> None:
+    """Point docs/<project>/<current version> at HEAD and create tags for pins.
+
+    Run after a successful deploy from main. Moving the current version's tag
+    forward on every deploy means that when the label changes, the previous
+    version's tag is left on the last commit that had it.
+    """
+    head = git("rev-parse", "HEAD").strip()
+    refspecs = []
+    for project in projects.values():
+        existing = remote_tags(project)
+        wanted = {current_label(project): head}
+        for label, ref in project.pins.items():
+            if label not in existing:
+                wanted.setdefault(label, ref)
+        for label, ref in wanted.items():
+            name = tag_name(project, label)
+            if existing.get(label) == ref:
+                continue
+            sha = fetch_commit(ref) if ref != head else head
+            git("tag", "-f", name, sha)
+            refspecs.append(f"+refs/tags/{name}:refs/tags/{name}")
+            log(f"tag {name} -> {sha[:7]}")
+    if refspecs and push:
+        git("push", "origin", *refspecs)
+    elif not refspecs:
+        log("tags already up to date")
 
 
 def export_tree(project: ProjectConfig, ref: str, dest: Path) -> Path:
@@ -272,13 +325,24 @@ def build_plain(project_dir: Path, out: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", type=Path, required=True, help="output dir, e.g. combined-site/wiki")
+    parser.add_argument("--out", type=Path, help="output dir, e.g. combined-site/wiki")
+    parser.add_argument(
+        "--tag",
+        action="store_true",
+        help="instead of building, move each wiki's current-version tag to HEAD and push it",
+    )
+    parser.add_argument("--no-push", action="store_true", help="with --tag: create tags locally only")
     parser.add_argument("--only", help="build just this project")
     args = parser.parse_args()
+    site_url, projects = load_config()
+    if args.tag:
+        tag_current(projects, push=not args.no_push)
+        return
+    if args.out is None:
+        parser.error("--out is required unless --tag is given")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
 
-    site_url, projects = load_config()
     for config in sorted(WIKI_DIR.glob("*/properdocs.yml")):
         name = config.parent.name
         if args.only and name != args.only:

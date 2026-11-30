@@ -15,8 +15,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v4
@@ -25,7 +23,8 @@ jobs:
           cache: "pip"
 
       # One site per docs version plus a version dropdown, driven by
-      # wiki/versions.yml. Needs full history to find older versions.
+      # wiki/versions.yml. Older versions come from docs/<wiki>/<version>
+      # tags, fetched one commit at a time.
       - name: Build documentation projects (versioned)
         run: |
           pip install pyyaml packaging
@@ -67,3 +66,26 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  # After a successful deploy, point docs/<wiki>/<current version> at this
+  # commit so the version is kept once the next one ships.
+  tag-docs-versions:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.12"
+
+      - name: Tag current docs versions
+        run: |
+          pip install pyyaml packaging
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python scripts/build_versioned_docs.py --tag

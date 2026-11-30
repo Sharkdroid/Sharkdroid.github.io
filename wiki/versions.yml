@@ -6,15 +6,18 @@
 # that the Material version selector reads, and leaves redirect pages at the
 # old unversioned URLs so existing links keep working.
 #
-# New versions need no edits here. The script walks main's git history and
-# reads the version label at each commit (`label_file` + `label_pattern`).
-# The newest commit with a given label becomes that version's snapshot, so
-# when the label changes (for example when a docs-synthesis PR for a new
-# library release merges), the previous version is kept automatically.
+# New versions need no edits here. After every deploy from main, the
+# workflow points the tag docs/<project>/<current version> at that commit
+# (the current version is read with `label_file` + `label_pattern`). When the
+# label changes, for example when a docs-synthesis PR for a new library
+# release merges, the previous version's tag stays on the last commit that
+# had it, and that snapshot keeps being built. Builds read the tags with
+# `git ls-remote` and fetch each snapshot at depth 1, so no full history is
+# needed.
 #
-# Use `pins` only to point a version at a specific commit when the newest
-# commit with that label is not the one you want (for example a commit that
-# already contains partial work for the next version).
+# `pins` map a version to a full commit SHA. Use them for versions that have
+# no tag yet or whose tag points at the wrong commit. The first deploy also
+# creates a tag for each pin.
 #
 # Wikis that are not listed here are still built, without a version dropdown.
 
@@ -32,7 +35,7 @@ projects:
     min_version: "3.9.1"
     pins:
       # Last commit before the 3.10.1 synthesis started editing pages.
-      "3.9.1": 172601c
+      "3.9.1": 172601c8214bbd3f681d2cd357d8e6d6bf7c3c5c
 
   cascade-cms-tools-wiki:
     # Bump `docs_version` in this wiki's properdocs.yml when its pages are
