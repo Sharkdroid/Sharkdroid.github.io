@@ -8,7 +8,6 @@ nav:
   - MCP Server Reference: mcp-reference.md
   - Skill Overview: skill-overview.md
   - Maintenance: maintenance.md
-  - Version History: version-history.md
 
 theme:
   name: material
