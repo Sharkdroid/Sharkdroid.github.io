@@ -940,12 +940,33 @@ def check_code_against_facts(markdown: str, facts: Facts) -> list[str]:
     lib_callables = {n for n, qns in facts.by_name.items()
                      if any(facts.objects[q].is_function or facts.objects[q].is_class for q in qns)}
 
+    # Public methods of the `script_log` facade (`ScriptLog`), so invented
+    # ones like `script_log.log_note()` are caught.
+    script_log_methods: set[str] = set()
+    for q in facts.by_name.get("ScriptLog", ()):
+        if facts.objects[q].is_class:
+            script_log_methods |= {m for m, o in facts.objects[q].members.items()
+                                   if not m.startswith("_") and o.is_function}
+    enum_members: set[str] = set()
+    for q in facts.by_name.get("FailureCategory", ()):
+        if facts.objects[q].is_class:
+            enum_members |= {m for m in facts.objects[q].members if not m.startswith("_")}
+
     for block in python_code_blocks(markdown):
         try:
             tree = ast.parse(block)
         except SyntaxError:
             # Signature listings, `...` elisions and REPL transcripts are
-            # legitimate in docs; they just can't be checked statically.
+            # legitimate in docs; they can't be parsed, but a constructor
+            # signature listing can still be checked against the real
+            # parameter names.
+            sig = re.match(r"\s*(?:__init__|Cascade)\(", block)
+            accepted = facts.params_of("Cascade") if sig else None
+            if accepted:
+                for name in re.findall(r"(?<![\w.])(\w+)\s*:", block):
+                    if name not in accepted:
+                        errors.append(f"Constructor signature lists parameter `{name}`, "
+                                      f"but Cascade accepts: {', '.join(sorted(accepted))}")
             continue
         local_defs = {n.name for n in ast.walk(tree)
                       if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)}
@@ -968,8 +989,23 @@ def check_code_against_facts(markdown: str, facts: Facts) -> list[str]:
                 for alias in node.names:
                     if alias.name.split(".")[0] == PACKAGE and alias.name not in facts.modules:
                         errors.append(f"`import {alias.name}` — no such module")
+            elif isinstance(node, ast.Compare):
+                # `failure.category == "CASCADE"` is always False: category is
+                # a FailureCategory enum, not a string.
+                if (isinstance(node.left, ast.Attribute) and node.left.attr == "category"
+                        and enum_members and any(
+                            isinstance(c, ast.Constant) and c.value in enum_members
+                            for c in node.comparators)):
+                    errors.append("`.category` is a FailureCategory enum; compare with "
+                                  "`FailureCategory.X`, not a string")
             elif isinstance(node, ast.Call):
                 func = node.func
+                # script_log.<method>(...)
+                if (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
+                        and func.value.id == "script_log" and script_log_methods
+                        and func.attr not in script_log_methods):
+                    errors.append(f"`script_log.{func.attr}()` does not exist "
+                                  f"(script_log has: {', '.join(sorted(script_log_methods))})")
                 # <anything>.operations.<op>(...)
                 if (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Attribute)
                         and func.value.attr == "operations" and op_methods

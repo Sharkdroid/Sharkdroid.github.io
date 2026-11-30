@@ -1,7 +1,7 @@
 # Maintenance
 
 Development and release workflow for `cascade-cms-tools`. This page
-summarizes [`AGENTS.md`](https://github.com/Sharkdroid/cascade-cms-tools/blob/main/AGENTS.md)
+summarizes [`AGENTS.md`](https://github.com/Sharkdroid/cascade-cms-tools/blob/master/AGENTS.md)
 in the tools repository.
 
 ---
@@ -90,7 +90,8 @@ The 60-character line limit is a hard requirement enforced by the validator.
 
 ### Publishing the skill
 
-Tag and push using the same tag as the MCP server version. GitHub Actions
+The skill and the MCP server share one version tag, so tagging a release
+publishes both. Tag and push it; GitHub Actions
 publishes the MCP server to PyPI and the skill zip to GitHub Releases.
 
 ---
@@ -134,5 +135,5 @@ When Claude Code is working in this repository:
 4. Validate all templates before considering the work done
 5. Update `AGENTS.md` if the workflow changes
 
-Refer to [`AGENTS.md`](https://github.com/Sharkdroid/cascade-cms-tools/blob/main/AGENTS.md)
+Refer to [`AGENTS.md`](https://github.com/Sharkdroid/cascade-cms-tools/blob/master/AGENTS.md)
 for the complete command reference.

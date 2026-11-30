@@ -1,9 +1,11 @@
 site_name: cascade-cms-tools
 site_description: MCP server and Claude Code skill for cascade-cms-rest
+site_url: https://sharkdroid.github.io/wiki/cascade-cms-tools-wiki/
 docs_dir: docs
 site_dir: site
 
 nav:
+  - All projects: https://sharkdroid.github.io/
   - Home: index.md
   - MCP Server Reference: mcp-reference.md
   - Skill Overview: skill-overview.md

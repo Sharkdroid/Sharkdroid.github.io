@@ -1,6 +1,6 @@
 # CPU-Intensive Tasks
 
-Synchronous callbacks run by default on the thread pool executor (or the main event loop context depending on how the executor is provided). Running CPU-heavy tasks directly in these callbacks can block execution threads and slow down the entire batch of concurrent requests. Using a `ProcessPoolExecutor` offloads this heavy computational work to separate worker processes, freeing up concurrency.
+By default, synchronous callbacks run on the event loop's default thread pool, which suits I/O-bound work. Running CPU-heavy tasks directly in these callbacks can block execution threads and slow down the entire batch of concurrent requests. Using a `ProcessPoolExecutor` offloads this heavy computational work to separate worker processes, freeing up concurrency.
 
 ---
 
@@ -18,11 +18,29 @@ Synchronous callbacks run by default on the thread pool executor (or the main ev
 ```python
 from concurrent.futures import ProcessPoolExecutor
 from os import cpu_count
-from cascade_cms.wrapper import Cascade
+from cascade_cms import Cascade
+from cascade_cms.cmstypes import IdentifierType
 
-with ProcessPoolExecutor(max_workers=cpu_count()) as executor:
-    cascade.operations.read(id).then(optimize_image)
-    results = cascade.submit_requests(executor=executor)
+environment_variables = {
+    "SERVER": "my-site",
+    "API_KEY": "your-api-key",
+    "CASCADE_URL": "https://cascade.example.com",
+}
+
+
+# Must live at module level so it can be pickled (see below).
+def optimize_image(asset):
+    # ... CPU-heavy work on the asset here ...
+    return asset
+
+
+if __name__ == "__main__":
+    file_id = IdentifierType(id="e868f539ac1001062cfa029c4c5df4d0", asset_type="file")
+
+    with Cascade(environment_variables) as cascade:
+        with ProcessPoolExecutor(max_workers=cpu_count()) as executor:
+            cascade.operations.read(file_id).then(optimize_image)
+            results = cascade.submit_requests(executor=executor)
 ```
 
 ---

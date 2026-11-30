@@ -19,12 +19,14 @@ with Cascade(environment_variables) as cascade:
     cascade.operations.listMessages()
     list_results = cascade.submit_requests()
     
-    inbox_messages = list_results.success[0].elements
+    # listMessages returns one ListElements result; guard against an empty batch
+    inbox_messages = list_results.success[0].elements if list_results.success else []
 
-with Cascade(environment_variables) as cascade:
-    cascade.operations.markMessage(inbox_messages[0])
-    cascade.operations.deleteMessage(inbox_messages[1])
-    cascade.submit_requests()
+if len(inbox_messages) >= 2:
+    with Cascade(environment_variables) as cascade:
+        cascade.operations.markMessage(inbox_messages[0])
+        cascade.operations.deleteMessage(inbox_messages[1])
+        cascade.submit_requests()
 ```
 
 The `markMessage` and `deleteMessage` steps take a `Message` instance as input and return `CascadeSuccess` responses indicating the operation succeeded.

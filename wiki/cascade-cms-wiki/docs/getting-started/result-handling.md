@@ -1,15 +1,18 @@
 # Result Handling
 
-`.submit_requests()` returns a `ChainResults[T]` — a list subclass that
+`cascade.submit_requests()` returns a `ChainResults[T]` — a list subclass that
 wraps the results of all chains in the batch. It has two properties:
 `.success` and `.failed`.
 
 ```python
-from cascade_cms.wrapper import Cascade
-from cascade_cms.cmstypes import Asset
+from cascade_cms import Cascade
+from cascade_cms.cmstypes import Asset, IdentifierType
 
-with Cascade(env) as cascade:
-    results = cascade.operations.read("abc123").submit_requests(Asset)
+page_id = IdentifierType(id="e868f539ac1001062cfa029c4c5df4d1", asset_type="page")
+
+with Cascade(env, exit_on_failure=False) as cascade:
+    cascade.operations.read(page_id)
+    results = cascade.submit_requests(Asset)
 
 print(len(results.success))   # assets that completed
 print(len(results.failed))    # assets that hit an error
@@ -24,7 +27,7 @@ Both return lists. `.success` is a list of the result type passed to
 
 ```python
 for asset in results.success:
-    print(asset.path)          # typed as Asset
+    print(asset.get("path"))   # typed as Asset
 
 for failure in results.failed:
     print(failure.identifier)  # which asset failed
@@ -34,12 +37,13 @@ for failure in results.failed:
     print(failure.category)    # FailureCategory enum value
 ```
 
-`ChainFailure` fields:
+`ChainFailure` fields (the examples on this page assume `env` is defined as in
+[Getting Started](./index.md)):
 
 | Field | Type | Description |
 |---|---|---|
 | `chain_index` | `int` | Position in the batch |
-| `identifier` | `str` | Asset identifier |
+| `identifier` | `IdentifierType \| Path` | The asset the chain was working on |
 | `step` | `int` | Index of the operation that failed |
 | `step_name` | `str` | Name of the operation (`"read"`, `"edit"`, …) |
 | `category` | `FailureCategory` | Error category (already computed) |
@@ -87,7 +91,8 @@ when any chain fails. Code after the `with` block does not run:
 
 ```python
 with Cascade(env) as cascade:
-    results = cascade.operations.read("abc123").submit_requests(Asset)
+    cascade.operations.read(page_id)
+    results = cascade.submit_requests(Asset)
 
 # Only runs when zero chains failed
 print("All done.")
@@ -98,7 +103,8 @@ failures — for example, inside an MCP server:
 
 ```python
 with Cascade(env, exit_on_failure=False) as cascade:
-    results = cascade.operations.read("abc123").submit_requests(Asset)
+    cascade.operations.read(page_id)
+    results = cascade.submit_requests(Asset)
 
 if results.failed:
     log_failures(results.failed)
@@ -118,7 +124,8 @@ if isinstance(result, CascadeError):
     print("failed")
 
 # Current pattern (3.8.0+)
-results = cascade.operations.read(id).submit_requests(Asset)
+cascade.operations.read(identifier)
+results = cascade.submit_requests(Asset)
 for failure in results.failed:
     print(f"[{failure.category}] {failure.message}")
 ```
