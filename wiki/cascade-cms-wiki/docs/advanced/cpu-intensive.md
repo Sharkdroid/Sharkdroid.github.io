@@ -1,3 +1,10 @@
+!!! danger "Documentation may be out of date"
+    This page was not successfully updated in the latest synthesis run. If you notice inaccuracies, please open an issue.
+
+<!-- synthesis-failed
+- Potentially invented field names: ["'keywords' (near: ...e(asset: Asset) -> Asset:\n    asset.keywords = \n    return...)"]
+-->
+
 # CPU-Intensive Tasks
 
 Synchronous callbacks run by default on the thread pool executor (or the main event loop context depending on how the executor is provided). Running CPU-heavy tasks directly in these callbacks can block execution threads and slow down the entire batch of concurrent requests. Using a `ProcessPoolExecutor` offloads this heavy computational work to separate worker processes, freeing up concurrency.
