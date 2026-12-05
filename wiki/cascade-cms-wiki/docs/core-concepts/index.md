@@ -1,19 +1,19 @@
 # Core Concepts
 
-Every cascade-cms-rest script is built around a single session object that provides an operations builder, chaining independent units of work, explicit batch submission, and structured value-based results.
+Every script in `cascade-cms-rest` is built around a unified flow: you open a single session object, use its operations builder to define independent operation chains, submit them as a batch, and handle the returned results as values. This page explains the core mental model and the pieces every script relies on.
 
 ---
 
 ## The session entry point
 
-The primary entry point for any script is the `Cascade` class, which opens as a context manager and ties together the logger, REST driver, and operations builder. (`CascadeWrapperBase` is an alias for `Cascade`, but `Cascade` is preferred.) When the `with` block exits, `Cascade` automatically runs any submitted operations, handles failures according to its configuration, and shuts down cleanly. By default, `exit_on_failure=True` causes the script to exit with a non-zero exit code if any operation chain fails, meaning code written after the `with` block will not execute in that event; passing `exit_on_failure=False` ensures the session never raises on failure, keeping results accessible as values via `.success` and `.failed` for embedding in long-lived processes like MCP servers.
+The primary entry point for any script is the `Cascade` class, used as a context manager. (`CascadeWrapperBase` is an alias for the same class, but `Cascade` is the preferred name). Opening a `Cascade` session sets up the logger, the REST driver, and the operations builder. When the `with` block exits, the session automatically triggers the batch execution and finalizes logging. By default, `exit_on_failure=True`, meaning any recorded failure will end the script with a non-zero exit code, and code written after the `with` block will not run. You can pass `exit_on_failure=False` (for example, when embedding the library inside a long-lived process like an MCP server) to prevent `__exit__` from ever raising, leaving results available via `.success` and `.failed`.
 
 ```python
 from cascade_cms import Cascade
 
 environment_variables = {
     "SERVER": "cascade.example.com",
-    "API_KEY": "your-api-key",
+    "API_KEY": "abc123xyz",
     "CASCADE_URL": "http://cascade.example.com:8080/api/v1",
 }
 
@@ -24,74 +24,72 @@ with Cascade(environment_variables) as cascade:
 ### Constructor
 
 ```python
-__init__(environment_variables: EnvironmentVars, *, exit_on_failure: bool = True, debug: bool = False, logfile: str | Path | None = None)
+__init__(environment_variables: EnvironmentVars, exit_on_failure: bool = True, log_dir: str | Path | None = None, debug: bool = False) -> None
 ```
 
-| Key | Description |
+| Environment Key | Description |
 | :--- | :--- |
 | `SERVER` | The hostname or IP address of the Cascade CMS server. |
-| `API_KEY` | The authentication API key provided by Cascade. |
-| `CASCADE_URL` | The full base URL for the Cascade REST API endpoint. |
+| `API_KEY` | The API authentication key used for REST requests. |
+| `CASCADE_URL` | The base URL for the Cascade CMS REST API endpoints. |
 
-* `environment_variables`: A dictionary containing the required connection keys (`SERVER`, `API_KEY`, `CASCADE_URL`).
-* `exit_on_failure`: A boolean flag defaulting to `True` which terminates the script with a non-zero exit code if any chain fails upon exiting the context manager.
-* `debug`: A boolean flag enabling verbose debug-mode logging.
-* `logfile`: An optional custom file path or `Path` object for writing session logs.
+- `environment_variables`: A dictionary containing the required connection keys (`SERVER`, `API_KEY`, `CASCADE_URL`).
+- `exit_on_failure`: Controls whether the context manager exits the script with a non-zero exit code if any chain fails (defaults to `True`).
+- `log_dir`: Optional directory path to store operation logs.
+- `debug`: Enables verbose logging output when set to `True`.
 
 ---
 
 ## Operations
 
-The `cascade.operations` builder starts a new operation chain on every method call, returning the chain rather than executing immediately or returning a result.
+The operations builder is available on the session via `cascade.operations`. Every method called on it starts a **new** `OperationChain` and returns it immediately rather than executing right away or returning a result. Further calls like `.then()` or additional operations extend that specific chain.
 
-| Method | Description |
+| Operation Method | Description |
 | :--- | :--- |
-| `read` | Read an asset's data from Cascade. |
-| `create` | Create a new asset using a payload. |
-| `edit` | Save one or more modified assets. |
-| `delete` | Delete an asset or assets. |
-| `copy` | Copy an asset to a new location. |
-| `move` | Move an asset to a new location. |
-| `publish` | Publish an asset. |
-| `search` | Search for assets in a site. |
-| `checkIn` | Check in a working copy with a comment. |
+| `read` | Retrieve an asset or a list of assets from Cascade CMS. |
+| `edit` | Save one or more modified assets via a POST request. |
+| `delete` | Delete an asset with optional workflow and unpublish settings. |
+| `copy` | Copy an asset to a destination container with a new name. |
+| `move` | Move an asset to a destination container with optional renaming. |
+| `publish` | Publish an asset with unpublish control parameters. |
+| `search` | Search for assets in a site using terms and fields. |
+| `checkIn` | Check in a working copy asset with an accompanying comment. |
 | `checkOut` | Check out an asset to create a working copy. |
-| `listSites` | List available sites. |
-| `readAudits` | Read audit logs. |
-| `listSubscribers` | List asset subscribers. |
-| `siteCopy` | Copy an entire site. |
+| `listSites` | List all available sites in Cascade CMS. |
+| `readAudits` | Read system or asset audit logs based on parameters. |
+| `listSubscribers` | List subscribers for a given asset identifier. |
+| `siteCopy` | Copy an entire site from an original to a new name. |
 | `readAccessRights` | Read access control entries for an asset. |
-| `editAccessRights` | Update access control entries for an asset. |
-| `readWorkflowSettings` | Read workflow configuration settings. |
-| `editWorkflowSettings` | Update workflow configuration settings. |
-| `listMessages` | List inbox messages. |
-| `markMessage` | Mark an inbox message with a state. |
+| `editAccessRights` | Modify access control list entries on an asset. |
+| `readWorkflowSettings` | Read workflow definitions and inheritance settings. |
+| `editWorkflowSettings` | Update workflow settings and inheritance rules. |
+| `listMessages` | List inbox messages for the user. |
+| `markMessage` | Mark an inbox message with a specific type. |
 | `deleteMessage` | Delete an inbox message. |
 | `readPreferences` | Read user preferences. |
-| `editPreference` | Update a user preference. |
-| `readWorkflowInformation` | Read active workflow information for an asset. |
-| `performWorkflowTransition` | Advance or transition an active workflow. |
+| `editPreference` | Update a single user preference name and value. |
+| `readWorkflowInformation` | Read active workflow instance information and steps. |
+| `performWorkflowTransition` | Perform a transition on an active workflow. |
 
-For full method signatures and parameter details, see [the API reference](../operations/operations.md).
+For full signatures and parameter details, see [the API reference](../operations/operations.md).
 
 ---
 
 ## Operation chains
 
-An operation chain represents an ordered list of steps consisting of operations and callbacks. Each step receives the output of the previous step as its input, and nothing executes until the batch is explicitly submitted via `submit_requests()`. If a callback returns `None`, it is treated as a side effect and the previous result passes through unchanged.
+An operation chain represents an ordered list of steps consisting of REST operations and local callbacks. Each step receives the result of the previous step as its input. Nothing actually runs until the batch is submitted via `submit_requests()`. A callback function returning `None` is treated as a side effect, passing the previous result through unchanged.
 
 ```python
 from cascade_cms import Cascade
-from cascade_cms.cmstypes import IdentifierType, AssetTypes
+from cascade_cms.cmstypes import IdentifierType
 
-def report(asset):
-    print(asset.internal_type)
-    return asset
-
-page_a = IdentifierType(id="12345678-1234-5678-1234-567812345678", asset_type="page")
+def report(result):
+    print("Processed result:", result)
+    return None
 
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(page_a).then(report)
+    page_id = IdentifierType(identifier="12345678-1234-5678-1234-567812345678", asset_type="page")
+    cascade.operations.read(page_id).then(report)
     results = cascade.submit_requests()
 ```
 
@@ -99,14 +97,15 @@ with Cascade(environment_variables) as cascade:
 
 ## Editing with callbacks
 
-The `edit` operation accepts an `Asset`, a list of `Asset` objects, or a callable that accepts the previous node's result and produces an `Asset` or list of `Asset` objects. The callable form is the usual pattern for modifying and saving an asset retrieved earlier in the chain. Each asset's own id, path, and site fields determine its identity and target endpoint when saved.
+The `edit` step accepts an asset, a list of assets, or a callable producing an asset or list of assets. The callable form is the most common pattern when modifying retrieved assets, taking the previous node's result and returning the updated asset. The edited asset's identity is determined automatically from its own internal fields.
 
 ```python
 def rewrite(asset):
     return asset
 
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(page_a).then(rewrite).edit(rewrite)
+    page_id = IdentifierType(identifier="12345678-1234-5678-1234-567812345678", asset_type="page")
+    cascade.operations.read(page_id).then(rewrite).edit(rewrite)
     results = cascade.submit_requests()
 ```
 
@@ -114,16 +113,14 @@ with Cascade(environment_variables) as cascade:
 
 ## Batch execution
 
-Passing a list of identifiers to an identifier-taking operation fans the call out into independent chains—one chain per identifier—with any subsequent `.then()` or operation calls applied to every generated chain. Chains execute concurrently while the steps within each individual chain stay strictly sequential. A failure in one chain is isolated and does not stop or affect any other chain in the batch.
+When an identifier-taking operation receives a list of identifiers rather than a single value, the library automatically fans out into one independent chain per identifier. Any chained operations (like `.then()` or `.edit()`) are applied to every individual chain. Chains run concurrently, while the individual steps within each chain remain strictly sequential. A failure in one chain does not stop or affect any other chain.
 
 ```python
-pages = [
-    IdentifierType(id="12345678-1234-5678-1234-567812345678", asset_type="page"),
-    IdentifierType(id="87654321-4321-6789-4321-876543210987", asset_type="page"),
-]
-
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(pages).then(report)
+    page_a = IdentifierType(identifier="11111111-1111-1111-1111-111111111111", asset_type="page")
+    page_b = IdentifierType(identifier="22222222-2222-2222-2222-222222222222", asset_type="page")
+    
+    cascade.operations.read([page_a, page_b]).then(report)
     results = cascade.submit_requests()
 ```
 
@@ -131,18 +128,18 @@ with Cascade(environment_variables) as cascade:
 
 ## Result handling
 
-Submitting requests returns a `ChainResults` container holding one result per chain in the exact order the chains were created. It provides `.success` (containing values from chains that completed successfully) and `.failed` (containing a `ChainFailure` record for every failed chain naming the exact failing step and failure category). Callers do not need `try/except` blocks or `isinstance` checks to catch flow-breaking exceptions because errors are returned as values directly inside the results list.
+Submitting requests returns a `ChainResults` container containing one result per chain in creation order. It provides `.success` (results from chains that did not fail) and `.failed` (a list of `ChainFailure` error records naming the exact step and category). Callers do not need `try/except` blocks for routine API errors; errors like `CascadeError` are returned as values directly from the chain execution.
 
 ```python
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(page_a).then(report)
+    cascade.operations.read(page_id)
     results = cascade.submit_requests()
 
-for success_val in results.success:
-    print("Success:", success_val)
+    for success_item in results.success:
+        print("Success:", success_item)
 
-for failure in results.failed:
-    print("Failed at step", failure.step, ":", failure.message)
+    for failure in results.failed:
+        print(f"Chain {failure.chain_index} failed at step {failure.step} ({failure.step_name}): {failure.message}")
 ```
 
 For more details, see [Result Handling](../getting-started/result-handling.md).
@@ -151,34 +148,35 @@ For more details, see [Result Handling](../getting-started/result-handling.md).
 
 ## Script logging
 
-The library provides a `script_log` helper to write custom notes directly into the session's run log. It can be called from anywhere inside or outside a session context, automatically redacting sensitive secrets, though notes written outside an active session are not bound to a running operation logfile.
+The `script_log` helper lets you write custom notes directly into the run's log file. It can be called from anywhere within an active session, automatically redacting secrets, and behaves safely if called outside of a session context.
 
 ```python
 from cascade_cms.utils.extension import script_log
 
-script_log.log_note("Starting batch synchronization pass.")
+with Cascade(environment_variables) as cascade:
+    script_log.log_note("Starting batch migration of legacy pages.")
+    cascade.operations.read(page_id)
+    results = cascade.submit_requests()
 ```
 
 ---
 
 ## Identifiers
 
-Assets in Cascade can be addressed by their unique identifier (`id` and `asset_type`) or by their path and site info (`Path` or `PathBase`). Raw identifier dictionaries returned from API responses can be safely parsed and converted into typed identifier objects using the library's conversion helpers.
+Assets can be addressed in two primary ways: by an identifier object combining a UUID and an asset type, or using path-based references. Helper utilities like `to_identifier` and `to_identifiers` transform raw dictionaries from API responses into proper `IdentifierType` objects.
 
 ```python
+from cascade_cms.cmstypes import IdentifierType
 from cascade_cms.utils.extension import to_identifier, to_identifiers
 
 raw_data = {"id": "12345678-1234-5678-1234-567812345678", "type": "page"}
 identifier = to_identifier(raw_data)
-
-raw_children = [{"id": "87654321-4321-6789-4321-876543210987", "type": "folder"}]
-identifiers = to_identifiers(raw_children)
 ```
 
 ---
 
 ## Next Steps
 
-For practical code examples and copy-pasteable recipes, head over to [Examples](../examples/main-patterns.md). For details on custom log configuration, error categories, and CPU-heavy process pool callbacks, check out [Advanced](../advanced/index.md).
+Explore [Examples](../examples/main-patterns.md) for practical, task-oriented recipes or check out [Advanced](../advanced/index.md) for deeper dives into logging and CPU-heavy callbacks.
 
-<!-- synthesized-for: 3.10.1 -->
+<!-- synthesized-for: 3.10.2 -->
