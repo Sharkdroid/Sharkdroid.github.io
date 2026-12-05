@@ -22,15 +22,13 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Build documentation projects
+      # One site per docs version plus a version dropdown, driven by
+      # wiki/versions.yml. The versions are each wiki's package releases on
+      # PyPI, so no git history is needed.
+      - name: Build documentation projects (versioned)
         run: |
-          for project_dir in $(find ./wiki -maxdepth 2 -name "properdocs.yml" -exec dirname {} \;); do
-            cd "$project_dir"
-            if [ -f "requirements.txt" ]; then pip install -r requirements.txt
-            else pip install properdocs; fi
-            properdocs build
-            cd - > /dev/null
-          done
+          pip install pyyaml packaging
+          python scripts/build_versioned_docs.py --out combined-site/wiki
 
       # Build the plain root/wiki hub pages
       - name: Install root site dependencies
@@ -44,13 +42,6 @@ jobs:
         run: |
           mkdir -p combined-site/wiki
           if [ -f "wiki/index.md" ]; then cp wiki/index.md combined-site/wiki/index.md; fi
-          for project_dir in $(find ./wiki -maxdepth 2 -name "properdocs.yml" -exec dirname {} \;); do
-            project_name=$(basename "$project_dir")
-            if [ -d "$project_dir/site" ]; then
-              mkdir -p "combined-site/wiki/$project_name"
-              cp -r "$project_dir/site/"* "combined-site/wiki/$project_name/"
-            fi
-          done
           # Static AI conversation hub (plain HTML, no build step)
           if [ -d "ai-usage" ]; then cp -r ai-usage "combined-site/ai-usage"; fi
 

@@ -1,0 +1,8 @@
+{#- Shared by every versioned wiki build (see scripts/build_versioned_docs.py).
+    Material shows this banner on any version that is not `latest`. -#}
+{% extends "base.html" %}
+
+{% block outdated %}
+  You're viewing an older version of these docs.
+  <a href="{{ '../' ~ base_url }}"><strong>Go to the latest version.</strong></a>
+{% endblock %}

@@ -1,0 +1,35 @@
+# Version dropdown for the ProperDocs wikis.
+#
+# scripts/build_versioned_docs.py reads this file during deploy. For each
+# project listed here it builds one copy of the wiki per version into
+# /wiki/<project>/<version>/, adds a `latest` alias, writes the versions.json
+# that the Material version selector reads, and leaves redirect pages at the
+# old unversioned URLs so existing links keep working.
+#
+# The versions are the `package` releases on PyPI from `min_version` up, so a
+# new release shows up in the dropdown on the next deploy with no edits here.
+# Pre-releases and yanked releases are skipped; list any other release to
+# hide under `exclude`.
+#
+# Every version is built from the current pages. With `install: true` the
+# package is pinned to that version before its build, so the mkdocstrings
+# API reference matches it. An old version that fails to build is left out
+# of the dropdown with a warning.
+#
+# Wikis that are not listed here are still built, without a version dropdown.
+
+site_url: https://sharkdroid.github.io
+
+projects:
+  cascade-cms-wiki:
+    package: cascade-cms-rest
+    install: true
+    min_version: "3.9.1"
+    exclude: []
+
+  cascade-cms-tools-wiki:
+    # The MCP server and the skill share this version.
+    package: cascade-cms-rest-mcp
+    install: false
+    min_version: "0.4.8"
+    exclude: []
