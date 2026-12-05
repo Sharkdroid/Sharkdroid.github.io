@@ -12,9 +12,9 @@ The primary entry point for any script is the `Cascade` class, which opens as a 
 from cascade_cms import Cascade
 
 environment_variables = {
-    "SERVER": "cascade.example.com",
+    "SERVER": "my-site",  # a label for log output, not a hostname
     "API_KEY": "your-api-key",
-    "CASCADE_URL": "http://cascade.example.com:8080/api/v1",
+    "CASCADE_URL": "https://cascade.example.com",  # base URL; /api/v1 is appended for you
 }
 
 with Cascade(environment_variables) as cascade:
@@ -24,25 +24,33 @@ with Cascade(environment_variables) as cascade:
 ### Constructor
 
 ```python
-__init__(environment_variables: EnvironmentVars, *, exit_on_failure: bool = True, debug: bool = False, logfile: str | Path | None = None)
+Cascade(
+    environmentVariables: EnvironmentVars,
+    debug: dict[str, Any] | None = None,
+    *,
+    exit_on_failure: bool = True,
+    log_dir: str | os.PathLike | None = None,
+)
 ```
 
 | Key | Description |
 | :--- | :--- |
-| `SERVER` | The hostname or IP address of the Cascade CMS server. |
+| `SERVER` | A label used in log output and logfile names. It is not a network address. |
 | `API_KEY` | The authentication API key provided by Cascade. |
-| `CASCADE_URL` | The full base URL for the Cascade REST API endpoint. |
+| `CASCADE_URL` | The base URL of your Cascade instance, without `/api/v1` (the library appends it). |
 
-* `environment_variables`: A dictionary containing the required connection keys (`SERVER`, `API_KEY`, `CASCADE_URL`).
-* `exit_on_failure`: A boolean flag defaulting to `True` which terminates the script with a non-zero exit code if any chain fails upon exiting the context manager.
-* `debug`: A boolean flag enabling verbose debug-mode logging.
-* `logfile`: An optional custom file path or `Path` object for writing session logs.
+* `environmentVariables`: A dictionary containing the required connection keys (`SERVER`, `API_KEY`, `CASCADE_URL`).
+* `debug`: An optional dict of debug-logging options; `None` (the default) uses normal logging. See [Logging](../advanced/logging.md).
+* `exit_on_failure`: Keyword-only, defaults to `True`. Ends the script with a non-zero exit code if any chain fails when the context manager exits.
+* `log_dir`: Keyword-only. Directory for the run's logfile, created if missing; defaults to `./logs`.
 
 ---
 
 ## Operations
 
 The `cascade.operations` builder starts a new operation chain on every method call, returning the chain rather than executing immediately or returning a result.
+
+### Assets
 
 | Method | Description |
 | :--- | :--- |
@@ -57,20 +65,30 @@ The `cascade.operations` builder starts a new operation chain on every method ca
 | `checkIn` | Check in a working copy with a comment. |
 | `checkOut` | Check out an asset to create a working copy. |
 | `listSites` | List available sites. |
+| `siteCopy` | Copy an entire site. |
 | `readAudits` | Read audit logs. |
 | `listSubscribers` | List asset subscribers. |
-| `siteCopy` | Copy an entire site. |
+
+### Access and workflow
+
+| Method | Description |
+| :--- | :--- |
 | `readAccessRights` | Read access control entries for an asset. |
 | `editAccessRights` | Update access control entries for an asset. |
 | `readWorkflowSettings` | Read workflow configuration settings. |
 | `editWorkflowSettings` | Update workflow configuration settings. |
+| `readWorkflowInformation` | Read active workflow information for an asset. |
+| `performWorkflowTransition` | Advance or transition an active workflow. |
+
+### Messages and preferences
+
+| Method | Description |
+| :--- | :--- |
 | `listMessages` | List inbox messages. |
 | `markMessage` | Mark an inbox message with a state. |
 | `deleteMessage` | Delete an inbox message. |
 | `readPreferences` | Read user preferences. |
 | `editPreference` | Update a user preference. |
-| `readWorkflowInformation` | Read active workflow information for an asset. |
-| `performWorkflowTransition` | Advance or transition an active workflow. |
 
 For full method signatures and parameter details, see [the API reference](../operations/operations.md).
 
@@ -82,7 +100,7 @@ An operation chain represents an ordered list of steps consisting of operations 
 
 ```python
 from cascade_cms import Cascade
-from cascade_cms.cmstypes import IdentifierType, AssetTypes
+from cascade_cms.cmstypes import IdentifierType
 
 def report(asset):
     print(asset.internal_type)
@@ -103,10 +121,11 @@ The `edit` operation accepts an `Asset`, a list of `Asset` objects, or a callabl
 
 ```python
 def rewrite(asset):
+    asset.metaDescription = "Updated by script"
     return asset
 
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(page_a).then(rewrite).edit(rewrite)
+    cascade.operations.read(page_a).edit(rewrite)
     results = cascade.submit_requests()
 ```
 
@@ -156,7 +175,7 @@ The library provides a `script_log` helper to write custom notes directly into t
 ```python
 from cascade_cms.utils.extension import script_log
 
-script_log.log_note("Starting batch synchronization pass.")
+script_log.note("Starting batch synchronization pass.")
 ```
 
 ---

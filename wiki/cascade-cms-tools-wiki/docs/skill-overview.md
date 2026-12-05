@@ -8,15 +8,18 @@ multi-step business logic such as create-then-edit pipelines, batch
 processing with callbacks, and workflow orchestration. For a simple one-off
 script, writing directly against the library is often the better choice.
 
-The core workflow runs in a fixed order. The agent breaks the request down
-into operations, targets, and data sources, then picks the matching template
-from `templates/INDEX.md` rather than writing from scratch. It then looks up
-exact payload names and aliases in the bundled schema and in
-`references/asset_api.md`. Before a script writes any field, the field's
-path is confirmed on a real asset, using the MCP server when it is connected,
-because Cascade silently ignores fields it does not recognise. Only then is
-the script edited, validated, and presented. Scripts that write are delivered
-and verified in stages.
+The core workflow runs in a fixed order:
+
+1. Break the request down into operations, targets, and data sources.
+2. Pick the matching template from `templates/INDEX.md` rather than writing
+   from scratch.
+3. Look up exact payload names and aliases in the bundled schema and in
+   `references/asset_api.md`.
+4. Confirm the path of every field the script will write on a real asset,
+   using the MCP server when it is connected, because Cascade silently
+   ignores fields it does not recognise.
+5. Edit the script, validate it, and present it. Scripts that write are
+   delivered and verified in stages.
 
 Every invocation starts with Step 0, a session log. The agent creates a new
 timestamped file, `reports/cascade-script-YYYYMMDD-HHMMSS.txt`, and fills in

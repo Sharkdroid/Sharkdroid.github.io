@@ -1,6 +1,7 @@
 site_name: Cascade CMS REST Client 
 site_author: Keith Shark
 site_description: Unified documentation for py-cascade-cms
+site_url: https://sharkdroid.github.io/wiki/cascade-cms-wiki/
 
 theme:
   name: material
@@ -15,6 +16,7 @@ theme:
     - search.suggest
     - search.highlight
     - content.code.copy
+    - toc.follow
 
 plugins:
   - search
@@ -39,6 +41,7 @@ markdown_extensions:
   - md_in_html
 
 nav:
+  - All projects: https://sharkdroid.github.io/
   - Home: ./index.md
   - Getting Started:
       - Introduction: getting-started/index.md
@@ -51,11 +54,12 @@ nav:
   - Examples:
       - Patterns: examples/main-patterns.md
       - Administrative Operations: examples/administrative-ops.md
-  - Operations: ./operations/operations.md
-  - CMS Types: ./operations/cmstypes.md
-  - Wrapper: ./operations/wrapper.md
-  - Driver: ./operations/driver.md
-  - Operation Logger: ./operations/operation_logger.md
+  - API Reference:
+      - Operations: ./operations/operations.md
+      - CMS Types: ./operations/cmstypes.md
+      - Wrapper: ./operations/wrapper.md
+      - Driver: ./operations/driver.md
+      - Operation Logger: ./operations/operation_logger.md
   - AI & Automation:
       - Overview: ai/index.md
       - Library Maintenance: ai/library-maintenance.md

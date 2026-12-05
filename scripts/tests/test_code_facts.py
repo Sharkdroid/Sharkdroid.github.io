@@ -109,6 +109,29 @@ def test_check_flags_methods_chained_onto_operations_that_dont_exist(facts):
     assert len(errors) == 1 and "`.submit_requests()` cannot be chained" in errors[0]
 
 
+def test_check_flags_invented_script_log_method_and_string_category(facts):
+    md = (
+        "```python\n"
+        "script_log.log_note('x')\n"
+        "script_log.note('ok')\n"
+        "if failure.category == 'CASCADE':\n"
+        "    pass\n"
+        "```\n"
+    )
+    errors = cf.check_code_against_facts(md, facts)
+    assert any("script_log.log_note" in e for e in errors)
+    assert any("FailureCategory" in e for e in errors)
+    assert not any("script_log.note" in e for e in errors)
+
+
+def test_check_flags_wrong_constructor_signature_listing(facts):
+    bad = "```python\n__init__(environment_variables: EnvironmentVars, *, exit_on_failure: bool = True, debug: bool = False, logfile: str | None = None)\n```\n"
+    errors = cf.check_code_against_facts(bad, facts)
+    assert any("`logfile`" in e for e in errors)
+    good = "```python\nCascade(\n    environmentVariables: EnvironmentVars,\n    debug: dict[str, Any] | None = None,\n    *,\n    exit_on_failure: bool = True,\n    log_dir: str | None = None,\n)\n```\n"
+    assert cf.check_code_against_facts(good, facts) == []
+
+
 def test_templates_have_purpose_and_resolvable_focus(facts):
     import glob
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))

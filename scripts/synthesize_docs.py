@@ -150,6 +150,12 @@ Rules — follow all of them exactly:
    examples. If a placeholder's instructions assume an API the facts \
    contradict (a renamed class, a moved module, a changed return type), \
    write what the facts say.
+9. Copy constructor and function signatures from the facts verbatim: same \
+   parameter names, order, types and defaults. Never rename a parameter or \
+   change its type. Describe a config key or option only if a docstring or \
+   constant in the facts names it, and say what a value means only as the \
+   docstring does (for example, a label is not a hostname). Call helpers \
+   only by method names that appear in the facts.
 """
 
 # ============================================================================

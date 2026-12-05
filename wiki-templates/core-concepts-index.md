@@ -12,7 +12,7 @@
 
 ### Constructor
 
-[PLACEHOLDER: The constructor signature exactly as the code facts give it, in a code block, followed by a table of the required environment keys (key and description) and one sentence per optional parameter.]
+[PLACEHOLDER: The constructor signature exactly as the code facts give it, in a code block, followed by a table of the required environment keys (key and description; use the docstring's wording for what each key means, and show a CASCADE_URL example without any path suffix the library appends itself) and one sentence per optional parameter.]
 
 ---
 

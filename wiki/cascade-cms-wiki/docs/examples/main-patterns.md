@@ -3,12 +3,13 @@
 Here are common recipes for everyday asset workflows using version 3.10.1 of the library, assuming the shared setup below:
 
 ```python
-from cascade_cms.cmstypes import Asset, IdentifierType, Path, SearchInformation
+from cascade_cms.cmstypes import Asset, IdentifierType, SearchInformation
+from cascade_cms.utils.failures import FailureCategory
 from cascade_cms.wrapper import Cascade
 
 environment_variables = {
     "API_KEY": "your-api-key",
-    "CASCADE_URL": "https://cascade.example.com/api/v1",
+    "CASCADE_URL": "https://cascade.example.com",
     "SERVER": "prod",
 }
 
@@ -37,10 +38,11 @@ A read operation retrieves a dynamic wrapper around the raw asset payload, retur
 
 ```python
 def update_asset(asset):
+    asset.metaDescription = "Updated by script"
     return asset
 
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(page_identifier).edit(page_identifier, update_asset)
+    cascade.operations.read(page_identifier).edit(update_asset)
     results = cascade.submit_requests()
 
 for failure in results.failed:
@@ -55,8 +57,7 @@ The edit step automatically addresses the request using the asset's own identifi
 
 ```python
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(page_identifier).edit(page_identifier, update_asset).publish(page_identifier)
-    cascade.operations.publish(page_identifier)
+    cascade.operations.read(page_identifier).edit(update_asset).publish(page_identifier)
     results = cascade.submit_requests()
 ```
 
@@ -95,7 +96,8 @@ identifiers = [
 ]
 
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(identifiers).edit(identifiers, update_asset).publish(identifiers)
+    cascade.operations.read(identifiers).edit(update_asset)
+    cascade.operations.publish(identifiers)
     results = cascade.submit_requests()
 
 print(f"Success: {len(results.success)}, Failed: {len(results.failed)}")
@@ -103,7 +105,7 @@ for failure in results.failed:
     print(f"Chain {failure.chain_index} failed at step {failure.step}: {failure.message}")
 ```
 
-Passing a sequence of identifiers to an operation automatically fans out the work into independent chains that execute concurrently.
+Passing a sequence of identifiers to an operation automatically fans out the work into independent chains that execute concurrently. Steps chained onto a fanned-out `read` apply to every chain, but a chained `.publish()` takes a single identifier, so publish the whole list with its own `cascade.operations.publish(identifiers)` call, as above.
 
 ---
 
@@ -115,13 +117,13 @@ with Cascade(environment_variables, exit_on_failure=False) as cascade:
     results = cascade.submit_requests(Asset)
 
 for failure in results.failed:
-    if failure.category == "CASCADE":
+    if failure.category is FailureCategory.CASCADE:
         print(f"API rejected request: {failure.message}")
-    elif failure.category == "NETWORK":
+    elif failure.category is FailureCategory.NETWORK:
         print(f"Network error: {failure.message}")
-    elif failure.category == "LIBRARY":
+    elif failure.category is FailureCategory.LIBRARY:
         print(f"Library error: {failure.message}")
-    elif failure.category == "CALLBACK":
+    elif failure.category is FailureCategory.CALLBACK:
         print(f"Callback exception: {failure.message}")
 ```
 
@@ -134,11 +136,11 @@ Setting `exit_on_failure=False` keeps longer-lived processes like MCP servers al
 ```python
 from cascade_cms.utils.extension import script_log
 
-script_log.log_note("Starting batch synchronization script")
+script_log.note("Starting batch synchronization script")
 with Cascade(environment_variables) as cascade:
     cascade.operations.read(identifier)
     results = cascade.submit_requests(Asset)
-script_log.log_note("Finished batch synchronization script")
+script_log.note("Finished batch synchronization script")
 ```
 
 The `script_log` helper instance can be imported directly from `cascade_cms.utils.extension` and called anywhere in your script to write notes to the run's log.
