@@ -1,19 +1,20 @@
 # Main Patterns
 
-Here are common recipes for everyday asset workflows using version 3.10.1 of the library, assuming the shared setup below:
+These are common task-oriented recipes for everyday asset workflows using `cascade-cms-rest`.
 
 ```python
 from cascade_cms.cmstypes import Asset, IdentifierType, Path, SearchInformation
 from cascade_cms.wrapper import Cascade
 
 environment_variables = {
-    "API_KEY": "your-api-key",
-    "CASCADE_URL": "https://cascade.example.com/api/v1",
+    "API_KEY": "...",
+    "CASCADE_URL": "...",
     "SERVER": "prod",
 }
 
 identifier = IdentifierType(identifier="e868f539ac1001062cfa029c4c5df4d0", asset_type="folder")
-page_identifier = IdentifierType(identifier="e868f539ac1001062cfa029c4c5df4d1", asset_type="page")
+page_a = Path(asset_type="page", path="/_general/index", site_name="default")
+page_b = Path(asset_type="page", path="/_general/about", site_name="default")
 ```
 
 ---
@@ -29,25 +30,25 @@ for asset in results.success:
     print(asset.internal_type)
 ```
 
-A read operation retrieves a dynamic wrapper around the raw asset payload, returning an `Asset` instance on success.
+A read operation retrieves the asset from Cascade CMS, returning it wrapped in an `Asset` object when requested through `submit_requests(Asset)`.
 
 ---
 
 ## Edit and save
 
 ```python
-def update_asset(asset):
+def rewrite(asset):
     return asset
 
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(page_identifier).edit(page_identifier, update_asset)
+    cascade.operations.read(page_a).edit(page_a, rewrite)
     results = cascade.submit_requests()
 
 for failure in results.failed:
-    print(failure.message)
+    print(f"Failed step {failure.step_name}: {failure.message}")
 ```
 
-The edit step automatically addresses the request using the asset's own identifier fields, writing back the transformed asset returned by the callback.
+The edit step automatically uses the payload or asset's own fields to build its per-request identifier and save modifications back to the CMS.
 
 ---
 
@@ -55,55 +56,49 @@ The edit step automatically addresses the request using the asset's own identifi
 
 ```python
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(page_identifier).edit(page_identifier, update_asset).publish(page_identifier)
-    cascade.operations.publish(page_identifier)
+    cascade.operations.read(page_a).edit(page_a, rewrite).publish(page_a)
+    cascade.operations.publish(page_b)
     results = cascade.submit_requests()
 ```
 
-You pass a `publishInformation` payload only when specific options like unpublishing need customization; otherwise, calling `.publish()` without arguments defaults to standard publishing behavior.
+Pass a `publishInformation` payload to control unpublish settings, or omit it to use default behavior.
 
 ---
 
 ## Search
 
 ```python
+from cascade_cms.cmstypes import SearchInformation
+
+search_payload = SearchInformation(siteName="default", searchTerms="welcome")
+
 with Cascade(environment_variables) as cascade:
-    search_payload = SearchInformation(
-        siteName="default",
-        searchTerms="news",
-        searchFields=["title"],
-        searchTypes=["page"]
-    )
     cascade.operations.search(search_payload)
     results = cascade.submit_requests()
 
-for match in results.success:
-    for element in match.elements:
-        print(element)
+for result in results.success:
+    print(result.elements)
 ```
 
-The `SearchInformation` payload is imported from `cascade_cms.cmstypes` and returns a `ListElements` container whose matches are stored in `elements`.
+The search payload uses `SearchInformation` imported from `cascade_cms.cmstypes` and returns elements contained in a `ListElements` result type.
 
 ---
 
 ## Bulk operations
 
 ```python
-identifiers = [
-    IdentifierType(identifier="e868f539ac1001062cfa029c4c5df4d1", asset_type="page"),
-    IdentifierType(identifier="e868f539ac1001062cfa029c4c5df4d2", asset_type="page"),
-]
+identifiers = [page_a, page_b]
 
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(identifiers).edit(identifiers, update_asset).publish(identifiers)
+    cascade.operations.read(identifiers).then(rewrite).edit(page_a, rewrite).publish(identifiers)
     results = cascade.submit_requests()
 
 print(f"Success: {len(results.success)}, Failed: {len(results.failed)}")
 for failure in results.failed:
-    print(f"Chain {failure.chain_index} failed at step {failure.step}: {failure.message}")
+    print(f"Failed identifier {failure.identifier}: {failure.message}")
 ```
 
-Passing a sequence of identifiers to an operation automatically fans out the work into independent chains that execute concurrently.
+Passing a sequence of identifiers to operations like read or publish automatically fans out the work into independent chains.
 
 ---
 
@@ -125,7 +120,7 @@ for failure in results.failed:
         print(f"Callback exception: {failure.message}")
 ```
 
-Setting `exit_on_failure=False` keeps longer-lived processes like MCP servers alive, allowing you to inspect specific `FailureCategory` values (`CASCADE`, `NETWORK`, `LIBRARY`, `CALLBACK`) on failed chains.
+Keeping the process alive with `exit_on_failure=False` is useful in longer-lived processes like MCP servers, allowing you to inspect `FailureCategory` values (`CASCADE`, `NETWORK`, `LIBRARY`, `CALLBACK`).
 
 ---
 
@@ -134,13 +129,13 @@ Setting `exit_on_failure=False` keeps longer-lived processes like MCP servers al
 ```python
 from cascade_cms.utils.extension import script_log
 
-script_log.log_note("Starting batch synchronization script")
 with Cascade(environment_variables) as cascade:
+    script_log.log_note("Starting batch synchronization")
     cascade.operations.read(identifier)
     results = cascade.submit_requests(Asset)
-script_log.log_note("Finished batch synchronization script")
+    script_log.log_note("Batch synchronization complete")
 ```
 
-The `script_log` helper instance can be imported directly from `cascade_cms.utils.extension` and called anywhere in your script to write notes to the run's log.
+The `script_log` helper can be called directly from anywhere in your script to inject custom notes into the run's log.
 
-<!-- synthesized-for: 3.10.1 -->
+<!-- synthesized-for: 3.10.2 -->
