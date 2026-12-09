@@ -1,22 +1,16 @@
-!!! danger "Documentation may be out of date"
-    This page was not successfully updated in the latest synthesis run. If you notice inaccuracies, please open an issue.
-
-<!-- synthesis-failed
-- Potentially invented field names: ["'keywords' (near: ...e(asset: Asset) -> Asset:\n    asset.keywords = \n    return...)"]
--->
-
 # CPU-Intensive Tasks
 
-Synchronous callbacks run by default on the thread pool executor (or the main event loop context depending on how the executor is provided). Running CPU-heavy tasks directly in these callbacks can block execution threads and slow down the entire batch of concurrent requests. Using a `ProcessPoolExecutor` offloads this heavy computational work to separate worker processes, freeing up concurrency.
+Synchronous callbacks run by default on the event loop's main thread via `OperationChain.execute()` or `OperationChain.execute_async()`. Executing heavy computations directly in them blocks the event loop and slows down the entire concurrent batch of requests. Passing a `ProcessPoolExecutor` moves that CPU-heavy work out to worker processes so the event loop remains free to await network I/O.
 
 ---
 
 ## When to Use `ProcessPoolExecutor`
 
-* Resizing or transcoding binary asset attachments (like images or PDFs)
-* Parsing very large XML/HTML data structures or files
-* Executing heavy regular expression matching and data transformations over large text bodies
-* Light callbacks (like simple property setting or logging) that execute instantly do not need a process pool and should remain on default threads.
+* Resizing, compressing, or watermarking large binary images attached to assets.
+* Parsing, validating, or transforming giant XML/JSON payload trees.
+* Running intensive regular expression scans and replacements over large HTML body strings.
+* Cryptographic hashing or digital signing of large document buffers.
+* Light metadata adjustments or simple field updates do not need it and should stay on standard synchronous or async callbacks.
 
 ---
 
@@ -25,11 +19,26 @@ Synchronous callbacks run by default on the thread pool executor (or the main ev
 ```python
 from concurrent.futures import ProcessPoolExecutor
 from os import cpu_count
+from cascade_cms.cmstypes import Asset
 from cascade_cms.wrapper import Cascade
 
-with ProcessPoolExecutor(max_workers=cpu_count()) as executor:
-    cascade.operations.read(id).then(optimize_image)
-    results = cascade.submit_requests(executor=executor)
+# Module-level CPU-bound callback function (required for pickling)
+def optimize_image(asset: Asset) -> Asset:
+    # Perform heavy processing here
+    return asset
+
+environment_variables = {
+    "API_KEY": "...",
+    "CASCADE_URL": "...",
+    "SERVER": "prod",
+}
+
+with Cascade(environment_variables) as cascade:
+    # Create a ProcessPoolExecutor using available CPU cores
+    with ProcessPoolExecutor(max_workers=cpu_count()) as executor:
+        cascade.operations.read(id).then(optimize_image)
+        # Pass the executor to submit_requests for CPU-bound callback work
+        results = cascade.submit_requests(executor=executor)
 ```
 
 ---
@@ -43,26 +52,26 @@ Callbacks executed in a `ProcessPoolExecutor` must be **defined at module level*
 - Closures that capture local variables
 
 ```python
-# ✗ Raises a pickling error at runtime:
-# cascade.operations.read(id).then(lambda asset: asset)
+# ✗ Raises a pickling error at runtime: lambda functions cannot be pickled
+cascade.operations.read(identifier).then(lambda asset: asset)
 
-# ✓ Correct module-level function:
-def my_callback(asset):
+# ✓ Correct: module-level function can be pickled by multiprocessing
+def my_callback(asset: Asset) -> Asset:
     return asset
 
-cascade.operations.read(id).then(my_callback)
+cascade.operations.read(identifier).then(my_callback)
 ```
 
 ---
 
 ## `ProcessPoolExecutor` vs `ThreadPoolExecutor`
 
-The `ThreadPoolExecutor` shares memory and requires no function pickling, making it lightweight and fast for I/O-bound tasks, but the Global Interpreter Lock (GIL) prevents CPU-bound work from running in true parallelism. Conversely, the `ProcessPoolExecutor` provides true multi-core parallelism and separate memory spaces, but demands picklable module-level code and incurs serialization overhead. By default, the library uses a thread pool for I/O-bound work. Use thread pools for network and I/O tasks, and process pools for heavy CPU transformations.
+The process pool gives true parallelism and separate memory spaces, but requires picklable callbacks and incurs inter-process communication overhead. The thread pool shares memory and requires no pickling, but Python's Global Interpreter Lock (GIL) prevents CPU-bound code from running in parallel. Use `ThreadPoolExecutor` (which the library uses by default when none is given) for I/O-bound tasks, and `ProcessPoolExecutor` exclusively for CPU-bound work.
 
 ---
 
 ## Performance Considerations
 
-Worker process start-up and IPC serialization costs can sometimes outweigh the computational benefits for very fast callbacks. Furthermore, overall network concurrency is bounded by the driver's request limit (`MAX_REQUESTS = 50`) regardless of which executor you choose.
+Process startup and IPC serialization overhead can outweigh the parallelization benefit for very fast, lightweight callbacks. Additionally, network and HTTP concurrency is capped by the driver's request limit (`MAX_REQUESTS = 50`) whichever executor you use.
 
-<!-- synthesized-for: 3.10.1 -->
+<!-- synthesized-for: 3.10.2 -->
