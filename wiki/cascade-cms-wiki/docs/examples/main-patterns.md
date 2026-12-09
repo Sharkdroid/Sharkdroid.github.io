@@ -1,19 +1,20 @@
 # Main Patterns
 
-Here are common recipes for everyday asset workflows using version 3.10.1 of the library, assuming the shared setup below:
+These are common recipes for everyday asset workflows using version 3.10.2 of the `cascade_cms` library, assuming the shared setup below: imports, the environment dictionary, and sample identifiers built with `IdentifierType` and `Path`.
 
 ```python
 from cascade_cms.cmstypes import Asset, IdentifierType, Path, SearchInformation
 from cascade_cms.wrapper import Cascade
 
 environment_variables = {
-    "API_KEY": "your-api-key",
-    "CASCADE_URL": "https://cascade.example.com/api/v1",
+    "API_KEY": "...",
+    "CASCADE_URL": "...",
     "SERVER": "prod",
 }
 
-identifier = IdentifierType(identifier="e868f539ac1001062cfa029c4c5df4d0", asset_type="folder")
-page_identifier = IdentifierType(identifier="e868f539ac1001062cfa029c4c5df4d1", asset_type="page")
+page_a = IdentifierType(identifier="e868f539ac1001062cfa029c4c5df4d0", asset_type="page")
+page_b = IdentifierType(identifier="e868f539ac1001062cfa029c4c5df4d1", asset_type="page")
+old_page = Path(path="/old-page", asset_type="page")
 ```
 
 ---
@@ -22,32 +23,32 @@ page_identifier = IdentifierType(identifier="e868f539ac1001062cfa029c4c5df4d1", 
 
 ```python
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(identifier)
+    cascade.operations.read(page_a)
     results = cascade.submit_requests(Asset)
 
 for asset in results.success:
     print(asset.internal_type)
 ```
 
-A read operation retrieves a dynamic wrapper around the raw asset payload, returning an `Asset` instance on success.
+A read operation retrieves a dynamic wrapper around the raw Cascade asset JSON payload. Passing `Asset` to `submit_requests()` ensures the results are typed correctly.
 
 ---
 
 ## Edit and save
 
 ```python
-def update_asset(asset):
+def rewrite(asset):
     return asset
 
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(page_identifier).edit(page_identifier, update_asset)
+    cascade.operations.read(page_a).then(rewrite).edit(page_a)
     results = cascade.submit_requests()
 
 for failure in results.failed:
-    print(failure.message)
+    print(f"Failed on step {failure.step_name}: {failure.message}")
 ```
 
-The edit step automatically addresses the request using the asset's own identifier fields, writing back the transformed asset returned by the callback.
+The edit step saves modified assets back to Cascade. If any chain fails, inspect `results.failed` to examine the category and message of the failure.
 
 ---
 
@@ -55,25 +56,26 @@ The edit step automatically addresses the request using the asset's own identifi
 
 ```python
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(page_identifier).edit(page_identifier, update_asset).publish(page_identifier)
-    cascade.operations.publish(page_identifier)
+    cascade.operations.read(page_a).then(rewrite).edit(page_a).publish(page_a)
+    cascade.operations.publish(page_b)
     results = cascade.submit_requests()
 ```
 
-You pass a `publishInformation` payload only when specific options like unpublishing need customization; otherwise, calling `.publish()` without arguments defaults to standard publishing behavior.
+You can pass an optional `publishInformation` payload to control unpublish settings, or call `publish()` directly on an identifier when no preceding edit is needed.
 
 ---
 
 ## Search
 
 ```python
+search_payload = SearchInformation(
+    siteName="default",
+    searchTerms="news",
+    searchFields=["name", "title"],
+    searchTypes=["page"]
+)
+
 with Cascade(environment_variables) as cascade:
-    search_payload = SearchInformation(
-        siteName="default",
-        searchTerms="news",
-        searchFields=["title"],
-        searchTypes=["page"]
-    )
     cascade.operations.search(search_payload)
     results = cascade.submit_requests()
 
@@ -82,28 +84,25 @@ for match in results.success:
         print(element)
 ```
 
-The `SearchInformation` payload is imported from `cascade_cms.cmstypes` and returns a `ListElements` container whose matches are stored in `elements`.
+Search operations use `SearchInformation` payloads imported from `cascade_cms.cmstypes` and return `ListElements` containers containing matching identifiers or objects.
 
 ---
 
 ## Bulk operations
 
 ```python
-identifiers = [
-    IdentifierType(identifier="e868f539ac1001062cfa029c4c5df4d1", asset_type="page"),
-    IdentifierType(identifier="e868f539ac1001062cfa029c4c5df4d2", asset_type="page"),
-]
+identifiers = [page_a, page_b]
 
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(identifiers).edit(identifiers, update_asset).publish(identifiers)
+    cascade.operations.read(identifiers).then(rewrite).edit(identifiers).publish(identifiers)
     results = cascade.submit_requests()
 
 print(f"Success: {len(results.success)}, Failed: {len(results.failed)}")
 for failure in results.failed:
-    print(f"Chain {failure.chain_index} failed at step {failure.step}: {failure.message}")
+    print(f"Chain {failure.chain_index} failed with: {failure.message}")
 ```
 
-Passing a sequence of identifiers to an operation automatically fans out the work into independent chains that execute concurrently.
+Passing a sequence of identifiers to an operation fans the call out into independent chains (Approach A), executing them concurrently while tracking individual successes and failures.
 
 ---
 
@@ -111,21 +110,21 @@ Passing a sequence of identifiers to an operation automatically fans out the wor
 
 ```python
 with Cascade(environment_variables, exit_on_failure=False) as cascade:
-    cascade.operations.read(identifier)
+    cascade.operations.read(page_a)
     results = cascade.submit_requests(Asset)
 
 for failure in results.failed:
-    if failure.category == "CASCADE":
+    if failure.category.value == "CASCADE":
         print(f"API rejected request: {failure.message}")
-    elif failure.category == "NETWORK":
+    elif failure.category.value == "NETWORK":
         print(f"Network error: {failure.message}")
-    elif failure.category == "LIBRARY":
+    elif failure.category.value == "LIBRARY":
         print(f"Library error: {failure.message}")
-    elif failure.category == "CALLBACK":
+    elif failure.category.value == "CALLBACK":
         print(f"Callback exception: {failure.message}")
 ```
 
-Setting `exit_on_failure=False` keeps longer-lived processes like MCP servers alive, allowing you to inspect specific `FailureCategory` values (`CASCADE`, `NETWORK`, `LIBRARY`, `CALLBACK`) on failed chains.
+Passing `exit_on_failure=False` to `Cascade` keeps long-lived processes like MCP servers alive when errors occur, allowing you to categorize failures into `CASCADE`, `NETWORK`, `LIBRARY`, or `CALLBACK`.
 
 ---
 
@@ -134,13 +133,13 @@ Setting `exit_on_failure=False` keeps longer-lived processes like MCP servers al
 ```python
 from cascade_cms.utils.extension import script_log
 
-script_log.log_note("Starting batch synchronization script")
 with Cascade(environment_variables) as cascade:
-    cascade.operations.read(identifier)
-    results = cascade.submit_requests(Asset)
-script_log.log_note("Finished batch synchronization script")
+    script_log.log_note("Starting automated batch update")
+    cascade.operations.read(page_a).publish(page_a)
+    results = cascade.submit_requests()
+    script_log.log_note("Finished automated batch update")
 ```
 
-The `script_log` helper instance can be imported directly from `cascade_cms.utils.extension` and called anywhere in your script to write notes to the run's log.
+The `script_log` helper can be imported and called anywhere within your script to record custom notes directly to the library's log stream.
 
-<!-- synthesized-for: 3.10.1 -->
+<!-- synthesized-for: 3.10.2 -->
